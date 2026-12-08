@@ -86,7 +86,7 @@ docker compose -p agentcart-test down
 
 ## Phase 3 assistant API
 
-The Spring Boot agent uses Groq Chat Completions and native function calls. The default model is `llama-3.3-70b-versatile`, listed by Groq for local tool calling. Set `GROQ_MODEL` to another Groq model that supports that protocol. Provider requests are server-side and use the fixed Groq HTTPS endpoint.
+The Spring Boot agent uses Groq Chat Completions and native function calls. The default model is `openai/gpt-oss-120b`. Set `GROQ_MODEL` to another Groq model that supports that protocol. Provider requests are server-side and use the fixed Groq HTTPS endpoint.
 
 ### Configure Groq on Windows
 
@@ -97,7 +97,7 @@ $key = Read-Host 'Groq API key' -AsSecureString
 $env:GROQ_API_KEY = [System.Net.NetworkCredential]::new('', $key).Password
 Remove-Variable key
 # Optional model override
-$env:GROQ_MODEL = 'llama-3.3-70b-versatile'
+$env:GROQ_MODEL = 'openai/gpt-oss-120b'
 cd backend
 .\mvnw.cmd spring-boot:run
 ```
@@ -107,10 +107,10 @@ Keep the key in the backend process environment. After stopping the backend, run
 | Environment variable | Default | Behavior |
 | --- | --- | --- |
 | `GROQ_API_KEY` | Unset | Backend authentication |
-| `GROQ_MODEL` | `llama-3.3-70b-versatile` | Tool-capable Groq model |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Tool-capable Groq model |
 | `GROQ_CONNECT_TIMEOUT_MS` | 3000 | HTTP connection timeout, 100–15000 ms |
 | `GROQ_REQUEST_TIMEOUT_MS` | 8000 | Per-attempt timeout, 100–30000 ms |
-| `GROQ_RETRIES` | 1 | Up to two configured retries for a timeout, transport failure, HTTP 429 or HTTP 5xx. Retries stop once a write has been attempted. |
+| `GROQ_RETRIES` | 1 | Up to two configured retries for a timeout, transport failure, HTTP 429, HTTP 5xx or Groq `tool_use_failed`; the latter retries with a slightly higher temperature. Retries stop once a write has been attempted. |
 | `AGENT_MAX_TOOL_ROUNDS` | 4 | One to eight tool rounds. Up to four calls per round, followed by a tools-disabled completion when the cap is reached. |
 | `AGENT_HISTORY_TURNS` | 8 | One to sixteen user/assistant pairs kept in the session |
 
@@ -151,7 +151,7 @@ Every tool accepts a JSON object. Unknown fields are rejected. Product IDs are p
 
 1. The server verifies the session and CSRF token and sends bounded conversation context, request-scoped confirmations and the function schemas to Groq.
 2. Groq returns native `tool_calls`. The Java registry validates each argument object, checks the exact write confirmation when needed, and invokes the existing service. It sends a structured `tool` message using the original `tool_call_id`.
-3. Groq can call more tools or select evidence for the final reply. The server renders factual statements from the selected service results. The API publishes execution summaries and typed data. Private model reasoning, internal prompts, provider error bodies and credentials stay server-side.
+3. Groq can call more tools or select evidence for the final reply. The server renders factual statements from the selected service results. The API publishes execution summaries and typed data. Logs include provider HTTP status, allowlisted error codes and types, the tool choice, and a coarse failure category where recognizable. They never include arbitrary provider error text, failed generations, tool arguments or credentials. Private model reasoning and internal prompts stay server-side.
 4. Each write confirmation is consumed after one matching tool call. The session owner comes from the server. Product descriptions and tool results are treated as untrusted data and cannot grant permissions. The only checkout action in the registry creates a proposal. The existing review screen requires a person to approve or reject it, and the commerce service revalidates it at approval.
 
 ### Example shopping conversations

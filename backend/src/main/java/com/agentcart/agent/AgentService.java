@@ -86,7 +86,7 @@ final class AgentService {
                 context.add(assistantToolMessage(reply));
                 for (AgentProvider.Call call : reply.calls()) {
                     ToolExecution execution = execute(owner, grants, results, call);
-                    context.add(toolMessage(call.id(), execution));
+                    context.add(toolMessage(call.id(), call.name(), execution));
                 }
             }
         } catch (ProviderFailure failure) {
@@ -171,13 +171,13 @@ final class AgentService {
         return assistant;
     }
 
-    private JsonNode toolMessage(String callId, ToolExecution execution) {
+    private JsonNode toolMessage(String callId, String name, ToolExecution execution) {
         ObjectNode payload = json.valueToTree(execution);
         if (payload.toString().length() > 7000) {
             payload.remove("result");
             payload.put("detail", "Full result is available in the API response but is too large for model context.");
         }
-        return message("tool", payload.toString()).put("tool_call_id", callId);
+        return message("tool", payload.toString()).put("tool_call_id", callId).put("name", name);
     }
 
     private ObjectNode message(String role, String content) {

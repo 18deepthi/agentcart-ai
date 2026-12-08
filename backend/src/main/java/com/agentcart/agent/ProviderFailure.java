@@ -10,6 +10,7 @@ final class ProviderFailure extends RuntimeException {
         UNAVAILABLE(HttpStatus.BAD_GATEWAY, "Groq is temporarily unavailable.", true),
         CREDENTIALS(HttpStatus.SERVICE_UNAVAILABLE, "Groq rejected the configured credentials.", false),
         REQUEST_REJECTED(HttpStatus.BAD_GATEWAY, "Groq rejected the request. Check the configured tool-capable model.", false),
+        TOOL_GENERATION_FAILED(HttpStatus.BAD_GATEWAY, "Groq could not generate a valid tool call. Please try again.", true),
         INVALID_RESPONSE(HttpStatus.BAD_GATEWAY, "Groq returned an invalid completion.", false),
         INTERRUPTED(HttpStatus.SERVICE_UNAVAILABLE, "The assistant request was interrupted.", false);
 

@@ -80,6 +80,10 @@ class AgentServiceTest {
         JsonNode comparison = requests.get(2).get(5);
         assertThat(comparison.path("role").asText()).isEqualTo("tool");
         assertThat(comparison.path("tool_call_id").asText()).isEqualTo("compare-2");
+        assertThat(comparison.path("name").asText()).isEqualTo("compareProducts");
+        assertThat(requests.get(1).get(2).path("content").isNull()).isTrue();
+        assertThat(requests.get(1).get(3).path("name").asText()).isEqualTo("searchProducts");
+        assertThat(requests.get(1).get(3).path("tool_call_id").asText()).isEqualTo("search-1");
         assertThat(json.readTree(comparison.path("content").textValue()).at("/result/products/0/id").asLong()).isEqualTo(1);
 
         verify(provider, times(3)).complete(anyList(), definitions.capture(), anyBoolean(), anyBoolean());

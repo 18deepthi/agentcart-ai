@@ -36,13 +36,13 @@ final class AgentTools {
             value -> value.isArray() && value.size() >= 2 && value.size() <= 4 && validIds(value));
 
     enum Tool {
-        SEARCH("searchProducts", "Search active catalog products, optionally filtering by category, price and stock.",
+        SEARCH("searchProducts", "Search active products. q is a literal substring of name, description or SKU, not a natural-language request. category must exactly match Audio, Creative, Desk, Kitchen or Travel. Omit uncertain filters; try a broader search when no products match.",
                 false, QUERY, CATEGORY, MAX_PRICE, STOCK, LIMIT),
         DETAILS("getProductDetails", "Get a catalog product with its description, specifications, price and stock.",
                 false, PRODUCT),
         COMPARE("compareProducts", "Compare two to four distinct product IDs and aligned specifications.", false, IDS),
         INVENTORY("checkInventory", "Read current availability and stock for a product.", false, PRODUCT),
-        RECOMMEND("getRecommendations", "Rank matching in-stock products by price and availability.",
+        RECOMMEND("getRecommendations", "Rank matching in-stock products by price and availability. q is a literal substring; category must exactly match Audio, Creative, Desk, Kitchen or Travel. Omit uncertain filters.",
                 false, QUERY, CATEGORY, MAX_PRICE, LIMIT),
         CART("getCart", "Read the shopper's current cart and budget.", false),
         ADD("addToCart", "Add this quantity to the session cart. Requires a matching confirmed action.", true, PRODUCT, QUANTITY),

@@ -14,9 +14,17 @@ import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 final class GroqClient implements AgentProvider {
     private static final int MAX_RESPONSE_CHARS = 65536;
+    private static final Logger LOG = LoggerFactory.getLogger(GroqClient.class);
+    private static final Set<String> ERROR_CODES = Set.of("invalid_api_key", "invalid_request_error",
+            "rate_limit_exceeded", "model_not_found", "model_decommissioned", "tool_use_failed",
+            "service_unavailable", "internal_server_error");
     private final ObjectMapper json;
     private final AgentSettings settings;
     private final HttpClient http;
@@ -60,32 +68,44 @@ final class GroqClient implements AgentProvider {
             request.put("parallel_tool_calls", false);
         }
 
-        HttpRequest outbound = HttpRequest.newBuilder(endpoint)
-                .timeout(Duration.ofMillis(settings.requestTimeoutMs()))
-                .header("Content-Type", "application/json")
-                .header("Authorization", "Bearer " + key)
-                .POST(HttpRequest.BodyPublishers.ofString(request.toString())).build();
         int retryCount = retryAllowed ? settings.retries() : 0;
         for (int attempt = 0; ; attempt++) {
+            HttpRequest outbound = HttpRequest.newBuilder(endpoint)
+                    .timeout(Duration.ofMillis(settings.requestTimeoutMs()))
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + key)
+                    .POST(HttpRequest.BodyPublishers.ofString(request.toString())).build();
             try {
-                return send(outbound);
+                return send(outbound, allowTools, attempt);
             } catch (ProviderFailure failure) {
                 if (!failure.kind.retryable || attempt >= retryCount) {
                     throw failure;
+                }
+                if (failure.kind == ProviderFailure.Kind.TOOL_GENERATION_FAILED) {
+                    request.put("temperature", Math.min(0.2 * (attempt + 1), 1.0));
                 }
                 waitToRetry(attempt);
             }
         }
     }
 
-    private Reply send(HttpRequest request) {
+    private Reply send(HttpRequest request, boolean allowTools, int attempt) {
         try {
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                LOG.warn("Groq request failed: HTTP status={}, error code={}, error type={}, tool choice={}, attempt={}, tool failure={}, failed generation={}",
+                        response.statusCode(), safeErrorField(response.body(), "code"), safeErrorField(response.body(), "type"),
+                        allowTools ? "auto" : "none", attempt + 1, toolFailureCategory(response.body()),
+                        failedGenerationShape(response.body()));
+            }
             switch (response.statusCode()) {
                 case 200: return parse(response.body());
                 case 401, 403: throw new ProviderFailure(ProviderFailure.Kind.CREDENTIALS);
                 case 429: throw new ProviderFailure(ProviderFailure.Kind.THROTTLED);
                 default:
+                    if (response.statusCode() == 400 && "tool_use_failed".equals(safeErrorField(response.body(), "code"))) {
+                        throw new ProviderFailure(ProviderFailure.Kind.TOOL_GENERATION_FAILED);
+                    }
                     throw new ProviderFailure(response.statusCode() >= 500
                             ? ProviderFailure.Kind.UNAVAILABLE : ProviderFailure.Kind.REQUEST_REJECTED);
             }
@@ -96,6 +116,49 @@ final class GroqClient implements AgentProvider {
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new ProviderFailure(ProviderFailure.Kind.INTERRUPTED);
+        }
+    }
+
+    // Provider text can contain model output and user data. Emit categories only, never the text itself.
+    private String toolFailureCategory(String body) {
+        JsonNode error = errorNode(body);
+        JsonNode reason = error.path("failed_generation").path("reason");
+        String description = (error.path("message").asText("") + " " + reason.asText(""))
+                .toLowerCase(Locale.ROOT);
+        if ((description.contains("json") && (description.contains("invalid") || description.contains("not valid") || description.contains("parse")))) return "invalid_json";
+        if ((description.contains("tool") || description.contains("function")) &&
+                (description.contains("not found") || description.contains("not defined") || description.contains("unknown") || description.contains("undefined") || description.contains("not in request.tools"))) return "unknown_tool";
+        if (description.contains("schema") || description.contains("validation") || description.contains("parameters") || description.contains("arguments")) return "arguments_or_schema";
+        if (description.contains("tool_choice") || description.contains("tool choice")) return "tool_choice";
+        return "unclassified";
+    }
+
+    private String failedGenerationShape(String body) {
+        JsonNode value = errorNode(body).path("failed_generation");
+        if (value.isTextual()) return "text";
+        if (value.isObject()) return "object";
+        if (value.isArray()) return "array";
+        return "absent_or_other";
+    }
+
+    private JsonNode errorNode(String body) {
+        if (body == null || body.length() > MAX_RESPONSE_CHARS) return json.missingNode();
+        try {
+            JsonNode root = json.readTree(body);
+            return root == null ? json.missingNode() : root.path("error");
+        } catch (IOException exception) {
+            return json.missingNode();
+        }
+    }
+
+    private String safeErrorField(String body, String field) {
+        if (body == null || body.length() > MAX_RESPONSE_CHARS) return "unavailable";
+        try {
+            JsonNode value = json.readTree(body).path("error").path(field);
+            String text = value.isTextual() ? value.textValue() : "";
+            return ERROR_CODES.contains(text) ? text : "other";
+        } catch (IOException | NullPointerException exception) {
+            return "unavailable";
         }
     }
 
